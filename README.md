@@ -63,7 +63,3 @@ cosmic-applet-active-app/
     ├── wayland.rs   # ext_foreign_toplevel_list_v1 + zcosmic_toplevel_info_v1 listener
     └── desktop.rs   # XDG .desktop resolver for friendly application names
 ```
-
-## Note on App ID & Publishing
-
-Replace `io.github.example.CosmicAppletActiveApp` in `src/app.rs`, `justfile`, and `data/` with your own reverse-DNS domain before distributing or publishing the applet.
