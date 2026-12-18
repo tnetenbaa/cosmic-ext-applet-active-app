@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Active App Name
+Comment=Shows the name of the currently active application in the COSMIC panel
+Type=Application
+Exec=cosmic-applet-active-app
+Terminal=false
+Categories=COSMIC;
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicShrinkable=true
+X-HostWaylandDisplay=true
+X-CosmicHoverPopup=Auto
+X-OverflowPriority=10

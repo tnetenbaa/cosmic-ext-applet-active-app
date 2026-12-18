@@ -1,0 +1,25 @@
+[package]
+name = "cosmic-applet-active-app"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "COSMIC Desktop panel applet that displays the active application name"
+
+[dependencies]
+# Core COSMIC toolkit (iced-based) with applet + Wayland + tokio support
+libcosmic = { git = "https://github.com/pop-os/libcosmic.git", default-features = false, features = [
+    "applet",
+    "tokio",
+    "wayland",
+] }
+
+# Wayland client & protocols for tracking the focused toplevel window
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+cosmic-protocols = { version = "0.2", features = ["client"] }
+
+# PNG decoding for greyscale raster icon conversion
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Async channel bridging the Wayland event loop thread to iced/libcosmic
+futures = "0.3"
