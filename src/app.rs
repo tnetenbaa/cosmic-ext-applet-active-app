@@ -51,6 +51,7 @@ pub enum Message {
     ActiveWindowChanged(Option<ActiveWindowInfo>),
     TogglePopup,
     PopupClosed(Id),
+    ApplyPopupBlur(Id),
     SetDisplayMode(DisplayMode),
     SetShowIcon(bool),
     SetIconMode(IconMode),
@@ -254,12 +255,25 @@ impl cosmic::Application for ActiveAppApplet {
                         .min_width(240.0)
                         .min_height(240.0)
                         .max_height(480.0);
-                    get_popup(popup_settings)
+                    // Chain blur after popup creation so the Wayland surface exists first
+                    get_popup(popup_settings).chain(Task::done(cosmic::Action::App(
+                        Message::ApplyPopupBlur(new_id),
+                    )))
                 };
             }
             Message::PopupClosed(id) => {
                 if self.popup.as_ref() == Some(&id) {
                     self.popup = None;
+                }
+            }
+            Message::ApplyPopupBlur(id) => {
+                if self.popup.as_ref() == Some(&id) {
+                    let theme = cosmic::theme::active();
+                    return if self.core.frosted(theme.cosmic()) {
+                        cosmic::iced::window::enable_blur(id)
+                    } else {
+                        cosmic::iced::window::disable_blur(id)
+                    };
                 }
             }
             Message::SetDisplayMode(mode) => {
