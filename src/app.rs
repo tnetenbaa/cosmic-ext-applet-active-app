@@ -373,7 +373,12 @@ impl cosmic::Application for ActiveAppApplet {
 
         let btn = button::custom(
             container(content_row)
-                .padding([0, 14])
+                .padding(cosmic::iced::Padding {
+                    top: 5.0,
+                    right: 14.0,
+                    bottom: 7.0,
+                    left: 14.0,
+                })
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center),
         )
