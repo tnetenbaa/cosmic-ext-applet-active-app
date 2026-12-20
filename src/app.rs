@@ -4,9 +4,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use cosmic::app::{Core, Task};
+use cosmic::iced::platform_specific::shell::wayland::commands::blur::blur;
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::{destroy_popup, get_popup};
-use cosmic::iced::window::Id;
-use cosmic::iced::{Alignment, Length, Limits, Subscription};
+use cosmic::iced::window::{self, Id};
+use cosmic::iced::{Alignment, Length, Limits, Point, Rectangle, Size, Subscription};
 use cosmic::widget::{self, button, column, container, divider, icon, row, text};
 use cosmic::Element;
 use futures::StreamExt;
@@ -50,8 +51,9 @@ pub enum TextColorMode {
 pub enum Message {
     ActiveWindowChanged(Option<ActiveWindowInfo>),
     TogglePopup,
+    PopupOpened(Id),
     PopupClosed(Id),
-    ApplyPopupBlur(Id),
+    PopupResized(Id, Size),
     SetDisplayMode(DisplayMode),
     SetShowIcon(bool),
     SetIconMode(IconMode),
@@ -61,6 +63,7 @@ pub enum Message {
 pub struct ActiveAppApplet {
     core: Core,
     popup: Option<Id>,
+    last_popup_size: Option<Size>,
     resolver: DesktopResolver,
     greyscale_cache: HashMap<String, Option<ProcessedIcon>>,
     tinted_cache: HashMap<(String, (u8, u8, u8)), ProcessedIcon>,
@@ -83,6 +86,22 @@ impl ActiveAppApplet {
             text_color_mode: self.text_color_mode,
         }
         .save();
+    }
+
+    fn popup_corner_radius(&self) -> f32 {
+        // Follow the active COSMIC theme's corner radius (Square / Slightly Round / Round).
+        cosmic::theme::active().cosmic().corner_radii.radius_m[0]
+    }
+
+    fn popup_blur_task(&self, id: Id, size: Size) -> Task<Message> {
+        let theme = cosmic::theme::active();
+        if self.core.frosted(theme.cosmic()) {
+            let radius = self.popup_corner_radius();
+            let rects = rounded_rect_regions(size.width, size.height, radius);
+            blur(id, Some(rects)).discard()
+        } else {
+            blur(id, None).discard()
+        }
     }
 
     fn panel_label(&self) -> String {
@@ -182,6 +201,7 @@ impl cosmic::Application for ActiveAppApplet {
         let app = Self {
             core,
             popup: None,
+            last_popup_size: None,
             resolver: DesktopResolver::new(),
             greyscale_cache: HashMap::new(),
             tinted_cache: HashMap::new(),
@@ -203,10 +223,14 @@ impl cosmic::Application for ActiveAppApplet {
     }
 
     fn subscription(&self) -> Subscription<Self::Message> {
-        Subscription::run(|| {
-            let rx = spawn_active_window_listener();
-            rx.map(Message::ActiveWindowChanged)
-        })
+        Subscription::batch([
+            Subscription::run(|| {
+                let rx = spawn_active_window_listener();
+                rx.map(Message::ActiveWindowChanged)
+            }),
+            window::open_events().map(Message::PopupOpened),
+            window::resize_events().map(|(id, size)| Message::PopupResized(id, size)),
+        ])
     }
 
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
@@ -222,7 +246,8 @@ impl cosmic::Application for ActiveAppApplet {
                     if let Some(Some(grey)) = self.greyscale_cache.get(icon_name) {
                         let key = (icon_name.to_string(), tint);
                         if !self.tinted_cache.contains_key(&key) {
-                            self.tinted_cache.insert(key, tint_greyscale_icon(grey, tint));
+                            self.tinted_cache
+                                .insert(key, tint_greyscale_icon(grey, tint));
                         }
                     }
                 }
@@ -251,29 +276,34 @@ impl cosmic::Application for ActiveAppApplet {
                         None,
                     );
                     popup_settings.positioner.size_limits = Limits::NONE
-                        .max_width(340.0)
-                        .min_width(240.0)
-                        .min_height(240.0)
-                        .max_height(480.0);
-                    // Chain blur after popup creation so the Wayland surface exists first
-                    get_popup(popup_settings).chain(Task::done(cosmic::Action::App(
-                        Message::ApplyPopupBlur(new_id),
-                    )))
+                        .min_width(360.0)
+                        .max_width(360.0)
+                        .min_height(1.0)
+                        .max_height(1000.0);
+                    let popup_task = get_popup(popup_settings);
+                    // Queue blur immediately with get_popup so libcosmic stores it in
+                    // pending_blur and applies it synchronously before the first commit.
+                    let initial_size = self.last_popup_size.unwrap_or(Size::new(360.0, 280.0));
+                    let blur_task = self.popup_blur_task(new_id, initial_size);
+                    Task::batch([popup_task, blur_task])
                 };
+            }
+            Message::PopupOpened(id) => {
+                if self.popup == Some(id) {
+                    return window::size(id).map(move |size| {
+                        cosmic::Action::App(Message::PopupResized(id, size))
+                    });
+                }
             }
             Message::PopupClosed(id) => {
                 if self.popup.as_ref() == Some(&id) {
                     self.popup = None;
                 }
             }
-            Message::ApplyPopupBlur(id) => {
-                if self.popup.as_ref() == Some(&id) {
-                    let theme = cosmic::theme::active();
-                    return if self.core.frosted(theme.cosmic()) {
-                        cosmic::iced::window::enable_blur(id)
-                    } else {
-                        cosmic::iced::window::disable_blur(id)
-                    };
+            Message::PopupResized(id, size) => {
+                if self.popup == Some(id) && size.width > 0.0 && size.height > 0.0 {
+                    self.last_popup_size = Some(size);
+                    return self.popup_blur_task(id, size);
                 }
             }
             Message::SetDisplayMode(mode) => {
@@ -292,7 +322,8 @@ impl cosmic::Application for ActiveAppApplet {
                         if let Some(Some(grey)) = self.greyscale_cache.get(icon_name) {
                             let key = (icon_name.to_string(), tint);
                             if !self.tinted_cache.contains_key(&key) {
-                                self.tinted_cache.insert(key, tint_greyscale_icon(grey, tint));
+                                self.tinted_cache
+                                    .insert(key, tint_greyscale_icon(grey, tint));
                             }
                         }
                     }
@@ -429,6 +460,48 @@ impl cosmic::Application for ActiveAppApplet {
     }
 }
 
+/// Approximates a rounded rectangle as horizontal 1px strips for Wayland's `wl_region`,
+/// which only accepts axis-aligned rectangles.
+fn rounded_rect_regions(width: f32, height: f32, radius: f32) -> Vec<Rectangle> {
+    let w = width.floor();
+    let h = height.floor();
+    if w <= 0.0 || h <= 0.0 {
+        return Vec::new();
+    }
+
+    let r = radius.clamp(0.0, (w / 2.0).min(h / 2.0)).floor();
+    if r < 1.0 {
+        return vec![Rectangle::new(Point::ORIGIN, Size::new(w, h))];
+    }
+
+    let ri = r as i32;
+    let mut rects = Vec::with_capacity((ri * 2 + 1) as usize);
+
+    for row in 0..ri {
+        let dy = r - (row as f32 + 0.5);
+        let dx = (r * r - dy * dy).max(0.0).sqrt();
+        let inset = (r - dx).ceil();
+        let strip_w = (w - 2.0 * inset).max(0.0);
+        if strip_w > 0.0 {
+            rects.push(Rectangle::new(
+                Point::new(inset, row as f32),
+                Size::new(strip_w, 1.0),
+            ));
+            rects.push(Rectangle::new(
+                Point::new(inset, h - 1.0 - row as f32),
+                Size::new(strip_w, 1.0),
+            ));
+        }
+    }
+
+    let mid_h = h - 2.0 * r;
+    if mid_h > 0.0 {
+        rects.push(Rectangle::new(Point::new(0.0, r), Size::new(w, mid_h)));
+    }
+
+    rects
+}
+
 fn mode_button(
     label: &'static str,
     mode: DisplayMode,
@@ -461,12 +534,20 @@ fn icon_mode_button(
         .into()
 }
 
-fn truncate(input: &str, max_chars: usize) -> String {
-    if input.chars().count() <= max_chars {
-        return input.to_string();
-    }
-    let kept: String = input.chars().take(max_chars.saturating_sub(1)).collect();
-    format!("{kept}…")
+fn text_color_button(
+    label: &'static str,
+    mode: TextColorMode,
+    active: TextColorMode,
+) -> Element<'static, Message> {
+    let btn = if mode == active {
+        widget::button::suggested(label)
+    } else {
+        widget::button::standard(label)
+    };
+
+    btn.on_press(Message::SetTextColorMode(mode))
+        .width(Length::Fill)
+        .into()
 }
 
 fn render_processed_icon(processed: &ProcessedIcon) -> Element<'static, Message> {
@@ -501,18 +582,10 @@ fn current_accent_rgb() -> (u8, u8, u8) {
     )
 }
 
-fn text_color_button(
-    label: &'static str,
-    mode: TextColorMode,
-    active: TextColorMode,
-) -> Element<'static, Message> {
-    let btn = if mode == active {
-        widget::button::suggested(label)
-    } else {
-        widget::button::standard(label)
-    };
-
-    btn.on_press(Message::SetTextColorMode(mode))
-        .width(Length::Fill)
-        .into()
+fn truncate(input: &str, max_chars: usize) -> String {
+    if input.chars().count() <= max_chars {
+        return input.to_string();
+    }
+    let kept: String = input.chars().take(max_chars.saturating_sub(1)).collect();
+    format!("{kept}…")
 }
