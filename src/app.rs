@@ -360,7 +360,8 @@ impl cosmic::Application for ActiveAppApplet {
             .applet
             .text(label)
             .class(text_color)
-            .wrapping(cosmic::iced::widget::text::Wrapping::None);
+            .wrapping(cosmic::iced::widget::text::Wrapping::None)
+            .align_y(Alignment::Center);
 
         let content_row = if let Some(app_icon) = self.build_panel_icon() {
             row![app_icon, label_widget]
@@ -372,10 +373,11 @@ impl cosmic::Application for ActiveAppApplet {
 
         let btn = button::custom(
             container(content_row)
-                .padding([2, 8])
+                .padding([0, 14])
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center),
         )
+        .padding(0)
         .on_press(Message::TogglePopup)
         .class(cosmic::theme::Button::AppletIcon);
 
