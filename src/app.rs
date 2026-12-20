@@ -360,31 +360,28 @@ impl cosmic::Application for ActiveAppApplet {
             .applet
             .text(label)
             .class(text_color)
-            .wrapping(cosmic::iced::widget::text::Wrapping::None)
-            .align_y(Alignment::Center);
+            .wrapping(cosmic::iced::widget::text::Wrapping::None);
 
-        let content_row = if let Some(app_icon) = self.build_panel_icon() {
-            row![app_icon, label_widget]
+        let btn: Element<'_, Self::Message> = if let Some(app_icon) = self.build_panel_icon() {
+            let content_row = row![app_icon, label_widget.align_y(Alignment::Center)]
                 .spacing(6)
-                .align_y(Alignment::Center)
-        } else {
-            row![label_widget].align_y(Alignment::Center)
-        };
+                .align_y(Alignment::Center);
 
-        let btn = button::custom(
-            container(content_row)
-                .padding(cosmic::iced::Padding {
-                    top: 5.0,
-                    right: 14.0,
-                    bottom: 7.0,
-                    left: 14.0,
-                })
-                .align_x(Alignment::Center)
-                .align_y(Alignment::Center),
-        )
-        .padding(0)
-        .on_press(Message::TogglePopup)
-        .class(cosmic::theme::Button::AppletIcon);
+            button::custom(
+                container(content_row)
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::Center),
+            )
+            .padding([2, 8])
+            .on_press(Message::TogglePopup)
+            .class(cosmic::theme::Button::AppletIcon)
+            .into()
+        } else {
+            self.core
+                .applet
+                .text_button(label_widget, Message::TogglePopup)
+                .into()
+        };
 
         self.core.applet.autosize_window(btn).into()
     }
